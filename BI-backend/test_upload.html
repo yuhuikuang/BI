@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>测试Excel文件上传</title>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .container { max-width: 600px; }
+        .form-group { margin: 20px 0; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type="file"] { padding: 10px; border: 1px solid #ddd; width: 100%; }
+        button { background: #007bff; color: white; padding: 10px 20px; border: none; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .result { margin-top: 20px; padding: 15px; border-radius: 5px; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 3px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Excel文件上传测试</h1>
+        <p>测试BI平台的文件上传功能</p>
+        
+        <form id="uploadForm">
+            <div class="form-group">
+                <label for="fileInput">选择Excel文件 (.xlsx 或 .xls):</label>
+                <input type="file" id="fileInput" accept=".xlsx,.xls" required>
+            </div>
+            <button type="submit">上传文件</button>
+        </form>
+        
+        <div id="result"></div>
+    </div>
+
+    <script>
+        document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const fileInput = document.getElementById('fileInput');
+            const resultDiv = document.getElementById('result');
+            
+            if (!fileInput.files[0]) {
+                showResult('请选择一个文件', 'error');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            
+            try {
+                showResult('正在上传...', 'info');
+                
+                const response = await fetch('http://localhost:8080/api/v1/upload/excel', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showResult('上传成功！', 'success', data);
+                } else {
+                    showResult('上传失败', 'error', data);
+                }
+            } catch (error) {
+                showResult('网络错误: ' + error.message, 'error');
+            }
+        });
+        
+        function showResult(message, type, data = null) {
+            const resultDiv = document.getElementById('result');
+            let html = `<div class="result ${type}"><strong>${message}</strong>`;
+            
+            if (data) {
+                html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            }
+            
+            html += '</div>';
+            resultDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

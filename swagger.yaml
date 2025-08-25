@@ -1,0 +1,892 @@
+openapi: 3.0.3
+info:
+  title: BI Platform API
+  description: |
+    BI平台API文档 - 支持Excel和MySQL数据源的商业智能平台
+    
+    ## 功能特性
+    - 支持Excel和MySQL数据源
+    - 自动字段类型推断
+    - 灵活的查询构建（维度、指标、过滤、排序、分页）
+    - 字段缓存与TTL机制
+    - 数据预览功能
+    
+    ## 工作流程
+    1. 创建数据源（Excel文件或MySQL连接）
+    2. 基于数据源创建数据集（指定表名或工作表）
+    3. 获取数据集字段信息
+    4. 构建查询请求进行数据分析
+  version: 1.0.0
+  contact:
+    name: BI Platform Team
+servers:
+  - url: http://localhost:8080/api/v1
+    description: 本地开发服务器
+
+paths:
+  # 数据源相关接口
+  /datasources:
+    post:
+      tags:
+        - 数据源管理
+      summary: 创建数据源
+      description: 创建新的数据源，支持Excel文件和MySQL数据库
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDataSourceRequest'
+            examples:
+              excel_example:
+                summary: Excel数据源示例
+                value:
+                  name: "销售数据Excel"
+                  type: "excel"
+                  config:
+                    file_path: "/path/to/sales.xlsx"
+              mysql_example:
+                summary: MySQL数据源示例
+                value:
+                  name: "生产数据库"
+                  type: "mysql"
+                  config:
+                    dsn: "user:password@tcp(localhost:3306)/database?charset=utf8mb4"
+      responses:
+        '201':
+          description: 数据源创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSource'
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      tags:
+        - 数据源管理
+      summary: 获取数据源列表
+      description: 获取所有数据源的列表
+      responses:
+        '200':
+          description: 成功获取数据源列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DataSource'
+
+  /datasources/{id}:
+    get:
+      tags:
+        - 数据源管理
+      summary: 获取数据源详情
+      description: 根据ID获取特定数据源的详细信息
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据源ID
+      responses:
+        '200':
+          description: 成功获取数据源详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSource'
+        '404':
+          description: 数据源不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - 数据源管理
+      summary: 删除数据源
+      description: 删除指定的数据源（会级联删除相关数据集）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据源ID
+      responses:
+        '200':
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    example: true
+        '404':
+          description: 数据源不存在
+
+  /datasources/{id}/test:
+    post:
+      tags:
+        - 数据源管理
+      summary: 测试数据源连接
+      description: 测试数据源的连接是否正常
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据源ID
+      responses:
+        '200':
+          description: 连接测试成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+        '400':
+          description: 连接测试失败
+
+  /datasources/{id}/sheets:
+    get:
+      tags:
+        - 数据源管理
+      summary: 获取Excel工作表列表
+      description: 获取Excel数据源中所有工作表的名称列表
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Excel数据源ID
+      responses:
+        '200':
+          description: 成功获取工作表列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sheets:
+                    type: array
+                    items:
+                      type: string
+                    example: ["Sheet1", "销售数据", "统计报表"]
+        '400':
+          description: 不是Excel数据源或参数错误
+
+  # 文件上传相关接口
+  /upload/excel:
+    post:
+      tags:
+        - 文件上传
+      summary: 上传Excel文件
+      description: |
+        上传Excel文件到服务器，用于后续创建数据源
+        
+        **支持格式**: .xlsx, .xls
+        **文件大小限制**: 最大50MB
+        **存储位置**: uploads/excel/目录下
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Excel文件（支持.xlsx和.xls格式）
+              required:
+                - file
+            example:
+              file: "(binary data)"
+      responses:
+        '200':
+          description: 文件上传成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                file_path: "uploads/excel/20240115_143022_job20250822.xlsx"
+                original_name: "job20250822.xlsx"
+                size: 1048576
+        '400':
+          description: 上传失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalid_format:
+                  summary: 文件格式不支持
+                  value:
+                    error: "不支持的文件格式，仅支持 .xlsx 和 .xls 文件"
+                file_too_large:
+                  summary: 文件过大
+                  value:
+                    error: "文件过大，最大支持50MB"
+                no_file:
+                  summary: 未选择文件
+                  value:
+                    error: "文件上传失败: request Content-Type isn't multipart/form-data"
+        '500':
+          description: 服务器内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "保存文件失败: permission denied"
+
+  # 数据集相关接口
+  /datasets:
+    post:
+      tags:
+        - 数据集管理
+      summary: 创建数据集
+      description: 基于数据源创建新的数据集
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDatasetRequest'
+            example:
+              datasource_id: 1
+              entity: "sales_table"
+              display_name: "销售数据集"
+      responses:
+        '201':
+          description: 数据集创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+        '400':
+          description: 请求参数错误
+    get:
+      tags:
+        - 数据集管理
+      summary: 获取数据集列表
+      description: 获取所有数据集的列表
+      responses:
+        '200':
+          description: 成功获取数据集列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Dataset'
+
+  /datasets/{id}:
+    get:
+      tags:
+        - 数据集管理
+      summary: 获取数据集详情
+      description: 根据ID获取特定数据集的详细信息
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据集ID
+      responses:
+        '200':
+          description: 成功获取数据集详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+        '404':
+          description: 数据集不存在
+    delete:
+      tags:
+        - 数据集管理
+      summary: 删除数据集
+      description: 删除指定的数据集
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据集ID
+      responses:
+        '200':
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    example: true
+        '404':
+          description: 数据集不存在
+
+  /datasets/{id}/fields:
+    get:
+      tags:
+        - 数据集管理
+      summary: 获取数据集字段信息
+      description: |
+        获取数据集的所有字段信息，包括字段名称、类型等元数据
+        支持TTL缓存机制和强制刷新
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据集ID
+        - name: ttl_s
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: 缓存TTL时间（秒），不设置则使用默认缓存策略
+          example: 300
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1", "true"]
+          description: 是否强制刷新缓存
+      responses:
+        '200':
+          description: 成功获取字段信息
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FieldInfo'
+                  cached:
+                    type: boolean
+                    description: 是否来自缓存
+                    example: true
+                  cache_time:
+                    type: string
+                    format: date-time
+                    description: 缓存时间
+        '400':
+          description: 数据集不存在或参数错误
+
+  /datasets/{id}/cache:
+    delete:
+      tags:
+        - 数据集管理
+      summary: 清空数据集缓存
+      description: 清空指定数据集的字段缓存，支持幂等操作
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据集ID
+      responses:
+        '200':
+          description: 缓存清空成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cleared:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "cache cleared"
+        '400':
+          description: 数据集不存在
+
+  /datasets/{id}/preview:
+    get:
+      tags:
+        - 数据集管理
+      summary: 预览数据集数据
+      description: 获取数据集的前几行数据用于预览
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: 数据集ID
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: 预览行数限制
+      responses:
+        '200':
+          description: 成功获取预览数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      type: string
+                    description: 列名列表
+                    example: ["id", "name", "amount", "date"]
+                  rows:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        oneOf:
+                          - type: string
+                          - type: number
+                          - type: boolean
+                          - type: "null"
+                    description: 数据行
+                    example: [[1, "产品A", 1000.5, "2024-01-01"], [2, "产品B", 2000.0, "2024-01-02"]]
+        '400':
+          description: 数据集不存在或参数错误
+
+  # 查询相关接口
+  /query:
+    post:
+      tags:
+        - 数据查询
+      summary: 执行数据查询
+      description: |
+        执行复杂的数据查询，支持：
+        - 维度分组
+        - 指标聚合（sum、count、avg）
+        - 多种过滤条件
+        - 排序和分页
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+            examples:
+              simple_query:
+                summary: 简单查询示例
+                value:
+                  dataset_id: 1
+                  dimensions: ["category", "region"]
+                  metrics:
+                    - field: "amount"
+                      agg: "sum"
+                    - field: "*"
+                      agg: "count"
+                  page: 1
+                  page_size: 20
+              complex_query:
+                summary: 复杂查询示例
+                value:
+                  dataset_id: 1
+                  dimensions: ["category"]
+                  metrics:
+                    - field: "amount"
+                      agg: "sum"
+                    - field: "quantity"
+                      agg: "avg"
+                  filters:
+                    - field: "date"
+                      op: "between"
+                      value: ["2024-01-01", "2024-12-31"]
+                    - field: "status"
+                      op: "in"
+                      value: ["active", "pending"]
+                  sort:
+                    - by: "sum_amount"
+                      dir: "desc"
+                  page: 1
+                  page_size: 50
+      responses:
+        '200':
+          description: 查询执行成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResponse'
+        '400':
+          description: 查询参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 查询执行失败
+
+components:
+  schemas:
+    # 数据源相关
+    DataSource:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 数据源ID
+          example: 1
+        name:
+          type: string
+          description: 数据源名称
+          example: "销售数据Excel"
+        type:
+          type: string
+          enum: ["excel", "mysql"]
+          description: 数据源类型
+          example: "excel"
+        config:
+          type: object
+          description: 数据源配置信息
+          oneOf:
+            - $ref: '#/components/schemas/ExcelConfig'
+            - $ref: '#/components/schemas/MySQLConfig'
+
+    CreateDataSourceRequest:
+      type: object
+      required:
+        - name
+        - type
+        - config
+      properties:
+        name:
+          type: string
+          description: 数据源名称
+          example: "销售数据Excel"
+        type:
+          type: string
+          enum: ["excel", "mysql"]
+          description: 数据源类型
+          example: "excel"
+        config:
+          type: object
+          description: 数据源配置
+          oneOf:
+            - $ref: '#/components/schemas/ExcelConfig'
+            - $ref: '#/components/schemas/MySQLConfig'
+
+    ExcelConfig:
+      type: object
+      required:
+        - file_path
+      properties:
+        file_path:
+          type: string
+          description: Excel文件路径
+          example: "/path/to/sales.xlsx"
+        sheet:
+          type: string
+          description: 工作表名称（可选，默认使用第一个工作表）
+          example: "Sheet1"
+
+    MySQLConfig:
+      type: object
+      required:
+        - dsn
+      properties:
+        dsn:
+          type: string
+          description: MySQL数据源名称（连接字符串）
+          example: "user:password@tcp(localhost:3306)/database?charset=utf8mb4"
+
+    # 数据集相关
+    Dataset:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 数据集ID
+          example: 1
+        datasource_id:
+          type: integer
+          format: int64
+          description: 关联的数据源ID
+          example: 1
+        entity:
+          type: string
+          description: 实体名称（表名或工作表名）
+          example: "sales_table"
+        display_name:
+          type: string
+          description: 显示名称
+          example: "销售数据集"
+        schema_cache:
+          type: object
+          description: 字段缓存信息（可选）
+
+    CreateDatasetRequest:
+      type: object
+      required:
+        - datasource_id
+        - entity
+        - display_name
+      properties:
+        datasource_id:
+          type: integer
+          format: int64
+          description: 数据源ID
+          example: 1
+        entity:
+          type: string
+          description: 实体名称（表名或工作表名）
+          example: "sales_table"
+        display_name:
+          type: string
+          description: 数据集显示名称
+          example: "销售数据集"
+
+    FieldInfo:
+      type: object
+      properties:
+        name:
+          type: string
+          description: 字段名称
+          example: "amount"
+        type:
+          type: string
+          enum: ["string", "number", "datetime", "boolean"]
+          description: 字段类型
+          example: "number"
+        is_numeric:
+          type: boolean
+          description: 是否为数值类型
+          example: true
+        is_datetime:
+          type: boolean
+          description: 是否为日期时间类型
+          example: false
+
+    # 查询相关
+    QueryRequest:
+      type: object
+      required:
+        - dataset_id
+        - metrics
+      properties:
+        dataset_id:
+          type: integer
+          format: int64
+          description: 数据集ID
+          example: 1
+        dimensions:
+          type: array
+          items:
+            type: string
+          description: 维度字段列表（用于分组）
+          example: ["category", "region"]
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/Metric'
+          description: 指标列表
+          minItems: 1
+        filters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Filter'
+          description: 过滤条件列表
+        sort:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortSpec'
+          description: 排序规则列表
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+          description: 页码
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+          description: 每页大小
+          example: 20
+
+    Metric:
+      type: object
+      required:
+        - field
+        - agg
+      properties:
+        field:
+          type: string
+          description: 字段名称，使用"*"表示计数所有行
+          example: "amount"
+        agg:
+          type: string
+          enum: ["sum", "count", "avg"]
+          description: 聚合函数
+          example: "sum"
+
+    Filter:
+      type: object
+      required:
+        - field
+        - op
+        - value
+      properties:
+        field:
+          type: string
+          description: 过滤字段名称
+          example: "category"
+        op:
+          type: string
+          enum: ["=", ">=", "<=", "in", "between"]
+          description: 操作符
+          example: "="
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: array
+              items:
+                oneOf:
+                  - type: string
+                  - type: number
+          description: 过滤值，根据操作符类型不同
+          example: "electronics"
+
+    SortSpec:
+      type: object
+      required:
+        - by
+        - dir
+      properties:
+        by:
+          type: string
+          description: 排序字段名称（可以是维度或指标别名）
+          example: "sum_amount"
+        dir:
+          type: string
+          enum: ["asc", "desc"]
+          description: 排序方向
+          example: "desc"
+
+    QueryResponse:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/Column'
+          description: 结果列信息
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              oneOf:
+                - type: string
+                - type: number
+                - type: boolean
+                - type: "null"
+          description: 结果数据行
+        total:
+          type: integer
+          description: 总记录数
+          example: 150
+        page:
+          type: integer
+          description: 当前页码
+          example: 1
+        page_size:
+          type: integer
+          description: 每页大小
+          example: 20
+
+    Column:
+      type: object
+      properties:
+        name:
+          type: string
+          description: 列名
+          example: "category"
+        type:
+          type: string
+          enum: ["string", "number"]
+          description: 列类型
+          example: "string"
+
+    # 文件上传响应
+    UploadResponse:
+      type: object
+      required:
+        - file_path
+        - original_name
+        - size
+      properties:
+        file_path:
+          type: string
+          description: 上传后的文件路径（相对于excel_base）
+          example: "uploads/excel/20240115_143022_job20250822.xlsx"
+        original_name:
+          type: string
+          description: 原始文件名
+          example: "job20250822.xlsx"
+        size:
+          type: integer
+          format: int64
+          description: 文件大小（字节）
+          example: 1048576
+
+    # 通用错误响应
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: 错误信息
+          example: "invalid dataset"
+
+tags:
+  - name: 数据源管理
+    description: 数据源的创建、查询、测试和删除操作
+  - name: 数据集管理
+    description: 数据集的创建、查询、字段获取和缓存管理
+  - name: 数据查询
+    description: 复杂数据查询和分析功能
+  - name: 文件上传
+    description: Excel文件上传功能
